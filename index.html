@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dot Shooter Game</title>
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #222;
+    font-family: sans-serif;
+}
+canvas {
+    display: block;
+    background: #111;
+}
+#ui {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    color: white;
+    font-size: 20px;
+    z-index: 5;
+}
+#overlay {
+    position: absolute;
+    top:0; left:0;
+    width:100%; height:100%;
+    background: rgba(0,0,0,0.85);
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    flex-direction: column;
+    color:white;
+    font-size:32px;
+    z-index: 10;
+}
+button {
+    padding: 15px 30px;
+    font-size: 24px;
+    margin-top: 20px;
+    cursor: pointer;
+}
+</style>
+</head>
+<body>
+<div id="ui">Score: 0 | Bullets: 5 | Time: 30s</div>
+<div id="overlay">
+    <div id="startScreen">
+        Dot Shooter<br>
+        <button onclick="startGame()">Start Game</button>
+    </div>
+    <div id="gameOverScreen" style="display:none;">
+        Game Over<br>
+        <div id="finalScore">Score: 0</div>
+        <button onclick="restartGame()">Restart</button>
+    </div>
+</div>
+<canvas id="gameCanvas"></canvas>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let player = {x: canvas.width/2, y: canvas.height/2, radius: 20};
+let bullets, timeLeft, score;
+let dots = [], powerUps = [], shots = [];
+let lastSpawn = 0;
+let gameRunning = false;
+
+// Spawn functions
+function spawnDot() {
+    const size = Math.random() < 0.5 ? 15 : 30;
+    dots.push({x: Math.random()*canvas.width, y:-size, size, speed:2+Math.random()*2, points:size===15?10:20});
+}
+function spawnPowerUp() {
+    const type = Math.random() <0.5?'bullet':'time';
+    powerUps.push({x: Math.random()*canvas.width, y:-20, size:20, type, speed:2});
+}
+
+// Draw functions
+function drawPlayer(){ ctx.beginPath(); ctx.arc(player.x,player.y,player.radius,0,Math.PI*2); ctx.fillStyle='lime'; ctx.fill();}
+function drawDots(){ dots.forEach(dot=>{ctx.beginPath();ctx.arc(dot.x,dot.y,dot.size,0,Math.PI*2);ctx.fillStyle='red';ctx.fill();});}
+function drawPowerUps(){ powerUps.forEach(p=>{ctx.beginPath();ctx.rect(p.x-10,p.y-10,20,20);ctx.fillStyle=p.type==='bullet'?'yellow':'cyan';ctx.fill();});}
+function drawShots(){ shots.forEach(shot=>{ctx.beginPath();ctx.moveTo(shot.x,shot.y);ctx.lineTo(shot.x-shot.vx*2,shot.y-shot.vy*2);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.stroke();});}
+
+// Update functions
+function updateDots(){ dots.forEach((dot,i)=>{dot.y+=dot.speed;if(dot.y-dot.size>canvas.height)dots.splice(i,1);});}
+function updatePowerUps(){ powerUps.forEach((p,i)=>{p.y+=p.speed;if(p.y-p.size>canvas.height)powerUps.splice(i,1);});}
+function updateShots(){
+    shots.forEach((shot,sIndex)=>{
+        shot.x+=shot.vx; shot.y+=shot.vy;
+        for(let i=dots.length-1;i>=0;i--){
+            let dx=shot.x-dots[i].x, dy=shot.y-dots[i].y;
+            if(Math.sqrt(dx*dx+dy*dy)<dots[i].size){
+                score+=dots[i].points; dots.splice(i,1); shots.splice(sIndex,1); updateUI(); return;
+            }
+        }
+        for(let i=powerUps.length-1;i>=0;i--){
+            let dx=shot.x-powerUps[i].x, dy=shot.y-powerUps[i].y;
+            if(Math.sqrt(dx*dx+dy*dy)<powerUps[i].size){
+                if(powerUps[i].type==='bullet') bullets+=3;
+                else if(powerUps[i].type==='time') timeLeft+=5;
+                powerUps.splice(i,1); shots.splice(sIndex,1); updateUI(); return;
+            }
+        }
+        if(shot.x<0||shot.x>canvas.width||shot.y<0||shot.y>canvas.height) shots.splice(sIndex,1);
+    });
+}
+
+// Shooting
+function shoot(targetX,targetY){
+    if(!gameRunning || bullets<=0) return;
+    const angle=Math.atan2(targetY-player.y,targetX-player.x);
+    const speed=10;
+    shots.push({x:player.x,y:player.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed});
+    bullets--; updateUI();
+}
+
+// Event listeners
+canvas.addEventListener('click', e=>{shoot(e.clientX,e.clientY);});
+canvas.addEventListener('touchstart', e=>{e.preventDefault();shoot(e.touches[0].clientX,e.touches[0].clientY);},{passive:false});
+
+// UI
+function updateUI(){ document.getElementById('ui').innerText=`Score: ${score} | Bullets: ${bullets} | Time: ${timeLeft}s`; }
+
+// Game loop
+function gameLoop(timestamp){
+    if(!gameRunning) return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawPlayer(); drawDots(); drawPowerUps(); drawShots();
+    updateDots(); updatePowerUps(); updateShots();
+    if(timestamp-lastSpawn>1000){spawnDot(); if(Math.random()<0.3)spawnPowerUp(); lastSpawn=timestamp;}
+    if(timeLeft<=0){endGame(); return;}
+    requestAnimationFrame(gameLoop);
+}
+
+// Start & restart
+function startGame(){
+    bullets=5; timeLeft=30; score=0; dots=[]; powerUps=[]; shots=[]; gameRunning=true;
+    document.getElementById('overlay').style.display='none'; // hide overlay completely
+    updateUI();
+    requestAnimationFrame(gameLoop);
+}
+function endGame(){
+    gameRunning=false;
+    document.getElementById('overlay').style.display='flex';
+    document.getElementById('startScreen').style.display='none';
+    document.getElementById('gameOverScreen').style.display='flex';
+    document.getElementById('finalScore').innerText=`Score: ${score}`;
+}
+function restartGame(){
+    document.getElementById('gameOverScreen').style.display='none';
+    startGame();
+}
+
+// Timer
+setInterval(()=>{if(gameRunning&&timeLeft>0){timeLeft--; updateUI();}},1000);
+</script>
+</body>
+</html>
